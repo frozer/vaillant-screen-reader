@@ -1,22 +1,22 @@
 {
   "task": "gasvalve",
-  "train_acc": 0.9994331494218124,
+  "train_acc": 0.9998724510132173,
   "val_acc": 1.0,
-  "test_acc": 1.0,
+  "test_acc": 0.9954954954954955,
   "num_classes": 2,
   "class_names": [
     0,
     1
   ],
-  "train_samples": 26462,
-  "val_samples": 258,
-  "test_samples": 248,
+  "train_samples": 62721,
+  "val_samples": 444,
+  "test_samples": 444,
   "class_distribution": {
-    "0": 5646,
-    "1": 20816
+    "0": 17834,
+    "1": 44887
   },
   "class_weights": {
-    "0": 2.343428976266383,
-    "1": 0.6356168332052268
+    "0": 1.7584669731972637,
+    "1": 0.6986543988237128
   }
 }

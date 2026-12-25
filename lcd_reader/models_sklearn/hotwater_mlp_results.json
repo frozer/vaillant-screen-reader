@@ -1,22 +1,22 @@
 {
   "task": "hotwater",
-  "train_acc": 1.0,
-  "val_acc": 0.9922480620155039,
-  "test_acc": 0.9919354838709677,
+  "train_acc": 0.9999362255066087,
+  "val_acc": 0.9842342342342343,
+  "test_acc": 0.9954954954954955,
   "num_classes": 2,
   "class_names": [
     0,
     1
   ],
-  "train_samples": 26462,
-  "val_samples": 258,
-  "test_samples": 248,
+  "train_samples": 62721,
+  "val_samples": 444,
+  "test_samples": 444,
   "class_distribution": {
-    "0": 15210,
-    "1": 11252
+    "0": 50317,
+    "1": 12404
   },
   "class_weights": {
-    "0": 0.8698882314266929,
-    "1": 1.175879843583363
+    "0": 0.6232585408510046,
+    "1": 2.5282570138664946
   }
 }

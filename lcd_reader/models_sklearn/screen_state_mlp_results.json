@@ -1,0 +1,24 @@
+{
+  "task": "screen_state",
+  "train_acc": 0.9965753424657534,
+  "val_acc": 1.0,
+  "test_acc": 1.0,
+  "num_classes": 3,
+  "class_names": [
+    "off",
+    "ok",
+    "unreadable"
+  ],
+  "train_samples": 1460,
+  "val_samples": 22,
+  "test_samples": 22,
+  "class_distribution": {
+    "ok": 1060,
+    "unreadable": 400
+  },
+  "class_weights": {
+    "off": 486.6666666666667,
+    "ok": 0.4591194968553459,
+    "unreadable": 1.2166666666666666
+  }
+}
