@@ -1,11 +1,71 @@
 {
-  "_comment": "Calibrated LCD boxes per camera position. find_display_region() uses the last entry whose 'since' date is <= the snapshot date in the filename (cam01-snapshot-YYYYMMDDhhmmss.jpg); filenames without a date use the last entry (the current camera). Snapshots older than the first entry fall back to edge detection. lcd_box is [x, y, w, h] in pixels of image_size and frames the LCD window the way the edge detector does on older snapshots.",
+  "_comment": "Calibrated LCD boxes per camera position. find_display_region() uses the last entry whose 'since' (YYYY-MM-DD, optionally with HH:MM:SS) is <= the snapshot time in the filename (cam01-snapshot-YYYYMMDDhhmmss.jpg); filenames without a date use the last entry (the current camera). Snapshots older than the first entry fall back to edge detection. lcd_box is [x, y, w, h] in pixels of image_size and frames the LCD window the way the edge detector does on older snapshots.",
   "positions": [
     {
       "name": "2026-10 reframed (camera further back, LCD upper-centre)",
       "since": "2026-10-21",
       "image_size": [640, 480],
       "lcd_box": [316, 180, 110, 63]
+    },
+    {
+      "name": "2026-11-08 (shifted left)",
+      "since": "2026-11-08 16:15:00",
+      "image_size": [640, 480],
+      "lcd_box": [277, 176, 110, 63]
+    },
+    {
+      "name": "2026-11-10 (nudged down)",
+      "since": "2026-11-10 13:45:00",
+      "image_size": [640, 480],
+      "lcd_box": [277, 179, 110, 63]
+    },
+    {
+      "name": "2026-11-28 (nudged right)",
+      "since": "2026-11-28 20:45:00",
+      "image_size": [640, 480],
+      "lcd_box": [280, 179, 110, 63]
+    },
+    {
+      "name": "2026-12-01 (shifted left and up)",
+      "since": "2026-12-01 10:00:00",
+      "image_size": [640, 480],
+      "lcd_box": [253, 154, 110, 63]
+    },
+    {
+      "name": "2026-12-02 (camera further back)",
+      "since": "2026-12-02 13:45:00",
+      "image_size": [640, 480],
+      "lcd_box": [204, 177, 95, 54]
+    },
+    {
+      "name": "2026-12-09 morning (brief)",
+      "since": "2026-12-09 10:30:00",
+      "image_size": [640, 480],
+      "lcd_box": [214, 173, 99, 56]
+    },
+    {
+      "name": "2026-12-09 (closer again)",
+      "since": "2026-12-09 11:30:00",
+      "image_size": [640, 480],
+      "lcd_box": [241, 174, 106, 61]
+    },
+    {
+      "name": "2026-12-12",
+      "since": "2026-12-12 15:00:00",
+      "image_size": [640, 480],
+      "lcd_box": [246, 159, 111, 63]
+    },
+    {
+      "name": "2026-12-13 (LCD left of centre; camera pointed below the LCD from 2026-12-20 15:45 to 2026-12-21 15:30)",
+      "since": "2026-12-13 15:15:00",
+      "image_size": [640, 480],
+      "lcd_box": [167, 135, 111, 63]
+    },
+    {
+      "name": "2026-12-21 (current)",
+      "since": "2026-12-21 15:45:00",
+      "image_size": [640, 480],
+      "lcd_box": [280, 234, 105, 60]
     }
   ]
 }

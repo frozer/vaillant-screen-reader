@@ -20,6 +20,7 @@ const STATUS_LABELS: Record<Row['status'], string> = {
   confirmed: 'Confirmed',
   too_dark: 'Too dark',
   off: 'Off',
+  fault: 'Fault',
   updated: 'Updated',
 }
 
@@ -81,6 +82,7 @@ export default function ReviewForm(props: Props) {
         />
         <span>Too dark</span>
         {draft.screen_state === 'off' && <small>screen off</small>}
+        {draft.screen_state === 'fault' && <small>fault code</small>}
       </label>
 
       {burnGasMismatch(rec) && (
@@ -94,6 +96,9 @@ export default function ReviewForm(props: Props) {
         </button>
         <button className="off" disabled={busy} onClick={() => onAction('off')}>
           Off <kbd>O</kbd>
+        </button>
+        <button className="fault" disabled={busy} onClick={() => onAction('fault')}>
+          Fault <kbd>F</kbd>
         </button>
         <button className="confirm" disabled={busy || dirty} onClick={() => onAction('confirm')}>
           Confirm <kbd>↵</kbd>

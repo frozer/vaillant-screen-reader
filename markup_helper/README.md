@@ -54,6 +54,7 @@ original values and leave the three columns empty.
 | Confirm | recognized | `true` if the model failed (too dark) | `true` | — |
 | Too Dark | cleared, `ScreenState=unreadable` | `true` | `true` if the model also failed | `ScreenState:ok>unreadable` if the model had a reading |
 | Off | cleared, `ScreenState=off` | `false` | `true` if recognized `off` | `ScreenState:<rec>>off` |
+| Fault | cleared, `ScreenState=fault` | `false` | `true` if recognized `fault` | `ScreenState:<rec>>fault` |
 | Update | form values, `ScreenState=ok` | `false` | `false` | e.g. `Temperature:45>35\|Burn:true>false` |
 
 `retrainNeeded` lists `Column:recognized>corrected`, with entries separated by `|`.
@@ -87,6 +88,8 @@ change it), which is what `research/prepare_full_dataset.py` reads.
 `unreadable` and `off` rows feed the screen-state gate: the first merge that contains
 them makes step 2 build the `screen_state` dataset, and step 3 then trains the gate.
 
+`fault` rows are kept in the training set as a record, but no model trains on them.
+
 ## Form behaviour
 
 - **Confirm** is enabled only while the form matches the recognized values, and
@@ -99,8 +102,8 @@ them makes step 2 build the `screen_state` dataset, and step 3 then trains the g
 
 | Key | Action |
 |---|---|
-| `Enter` | Save what the form shows: Confirm, Update, Too Dark or Off |
-| `D` / `O` | Too Dark / Off |
+| `Enter` | Save what the form shows: Confirm, Update, Too Dark, Off or Fault |
+| `D` / `O` / `F` | Too Dark / Off / Fault (the display shows a fault code, `F.xx`) |
 | `1`–`5` | Toggle Burn, Heating, Hot water, Pump, Gas valve |
 | `T` | Edit temperature (`Esc` leaves the input) |
 | `J` `K` / `↓` `↑` | Next / previous row (within the current filter) |

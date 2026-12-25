@@ -62,6 +62,13 @@ def test_merge_appends_reviewed_rows(root):
     assert report.header_upgraded
 
 
+def test_merge_keeps_fault_rows(root):
+    (root / 'reviewed.csv').write_text(
+        REVIEWED_HEADER + 'n1.jpg;;;;;;;new;fault;false;true;\n', newline='')
+    assert run(root, fix=True).added == {'fault': 1}
+    assert read(root / 'training.csv')[-1] == ['n1.jpg'] + [''] * 6 + ['source_data/new', 'fault']
+
+
 def test_training_rows_are_normalized(root):
     report = run(root, fix=True)
     rows = read(root / 'training.csv')

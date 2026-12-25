@@ -1,6 +1,6 @@
-export type ScreenState = 'ok' | 'off' | 'unreadable'
-export type Status = 'pending' | 'confirmed' | 'too_dark' | 'off' | 'updated'
-export type Action = 'confirm' | 'too_dark' | 'off' | 'update'
+export type ScreenState = 'ok' | 'off' | 'unreadable' | 'fault'
+export type Status = 'pending' | 'confirmed' | 'too_dark' | 'off' | 'fault' | 'updated'
+export type Action = 'confirm' | 'too_dark' | 'off' | 'fault' | 'update'
 
 export const ICONS = ['burn', 'heating', 'hotwater', 'pump', 'gasvalve'] as const
 export type Icon = (typeof ICONS)[number]

@@ -74,6 +74,23 @@ def test_off(store):
     assert (row.status, row.confirmed, row.retrain_needed) == ('off', True, '')
 
 
+def test_fault(store):
+    row = store.apply_action(READ, 'fault')
+    assert (row.status, row.confirmed, row.too_dark, row.retrain_needed) == \
+        ('fault', False, False, 'ScreenState:ok>fault')
+    assert row.current == Reading(screen_state='fault')
+
+
+def test_recognized_fault_is_confirmed_and_resumed(paths):
+    labels, output = paths
+    labels.write_text(labels.read_text().replace(';off', ';fault'))
+    for action in ('confirm', 'fault'):
+        store = ReviewStore(labels, output, labels.parent)
+        row = store.apply_action(OFF, action)
+        assert (row.status, row.confirmed, row.retrain_needed) == ('fault', True, '')
+    assert ReviewStore(labels, output, labels.parent).rows[OFF] == row
+
+
 def test_update_diff(store):
     values = dict(temperature=35, burn=True, heating=True, hotwater=False,
                   pump=False, gasvalve=True)

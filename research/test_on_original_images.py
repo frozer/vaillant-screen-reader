@@ -149,6 +149,21 @@ def run_inference_on_original_images(model_dir=None,
 
         results['total'] += 1
 
+        # Fault check or gate returned no reading: every task counts as wrong.
+        if pred['temperature'] is None:
+            state = pred['screen_state']
+            print(f"  No reading: {state} (expected {gt['temperature']}) [FAIL]")
+            results['failures'].append({
+                'filename': filename,
+                'predicted_temp': None,
+                'actual_temp': gt['temperature'],
+                'errors': [f"No reading: {state} (expected {gt['temperature']})"]
+            })
+            pred['filename'] = filename
+            pred['ground_truth'] = gt
+            predictions.append(pred)
+            continue
+
         # Compare temperature
         temp_correct = pred['temperature'] == gt['temperature']
         if temp_correct:

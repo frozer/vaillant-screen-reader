@@ -16,7 +16,7 @@ from typing import Dict, Optional
 
 SCREEN_STATE_SIZE = (64, 64)  # (w, h); low on purpose — see decision 3 / review #7
 CAMERA_POSITIONS_PATH = Path(__file__).with_name('camera_positions.json')
-_SNAPSHOT_DATE = re.compile(r'(\d{4})(\d{2})(\d{2})\d{6}')
+_SNAPSHOT_DATE = re.compile(r'(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})')
 
 
 @lru_cache(maxsize=None)
@@ -33,9 +33,9 @@ def _load_camera_positions(path=CAMERA_POSITIONS_PATH):
 def calibrated_lcd_box(image_path, img_w, img_h, positions=None):
     """Return the calibrated (x, y, w, h) LCD box for this snapshot, or None.
 
-    The camera position is chosen by the snapshot date in the filename
-    (YYYYMMDDhhmmss): the last position whose 'since' is <= that date. Files
-    without a date use the latest position (the current camera); snapshots
+    The camera position is chosen by the snapshot time in the filename
+    (YYYYMMDDhhmmss): the last position whose 'since' is <= that time. 'since'
+    is 'YYYY-MM-DD' (from midnight) or 'YYYY-MM-DD HH:MM:SS'. Files without a date use the latest position (the current camera); snapshots
     older than every position return None so edge detection is used.
     """
     if positions is None:
@@ -45,8 +45,10 @@ def calibrated_lcd_box(image_path, img_w, img_h, positions=None):
 
     match = _SNAPSHOT_DATE.search(Path(str(image_path)).name)
     if match:
-        date = '-'.join(match.groups())
-        eligible = [p for p in positions if p['since'] <= date]
+        g = match.groups()
+        # A date-only 'since' is a prefix, so it sorts before any time that day.
+        taken = f"{'-'.join(g[:3])} {':'.join(g[3:])}"
+        eligible = [p for p in positions if p['since'] <= taken]
         if not eligible:
             return None
         position = eligible[-1]

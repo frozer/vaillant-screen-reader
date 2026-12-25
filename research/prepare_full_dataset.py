@@ -69,7 +69,8 @@ def load_screen_state_samples(csv_path=None):
         - unreadable  = rows with ScreenState in {unreadable, dark, toodark}
                         (tolerant of legacy spellings).
         Rows with empty Temperature AND empty/unknown state are unlabeled and
-        skipped.
+        skipped. So are ScreenState == 'fault' rows: lcd_reader/fault_detector.py
+        finds fault codes, not the gate.
     """
     if csv_path is None:
         csv_path = str(PROJECT_ROOT / 'source_data' / 'training_set_v3.csv')
