@@ -40,7 +40,7 @@ pip install -r requirements.txt
    - Flattens images to 1D feature vectors
    - Returns predictions with confidence scores
    - **Fault check** (`fault_detector.py`): `read_lcd` detects the LCD once, then matches `fault_f_template.png` (the `F.` of a fault code) left of the digits, before the gate and all models. On a match it returns `screen_state: 'fault'` with everything else `None`. Needs no trained model; a missing template raises an error
-   - **Screen-state gate (optional 8th model)**: if `screen_state_mlp.pkl` exists it loads automatically and runs *before* the 7 task models. It uses the same LCD crop, predicts `ok`/`off`/`unreadable` from the 64×64 crop, and on `off`/`unreadable` short-circuits — returning `screen_state` + `temperature: None` (all digits/icons `None`) instead of fabricating a reading. When loaded, the gate is the single owner of "dark/blank": `read_lcd` calls `validate_image(..., enforce_dark_floor=False)` so the brightness/contrast floor is disabled. Backward compatible — until the file exists, behavior is unchanged.
+   - **Screen-state gate (8th model, optional but shipped since 2026-12)**: if `screen_state_mlp.pkl` exists it loads automatically and runs *before* the 7 task models. It uses the same LCD crop, predicts `ok`/`off`/`unreadable` from the 64×64 crop, and on `off`/`unreadable` short-circuits — returning `screen_state` + `temperature: None` (all digits/icons `None`) instead of fabricating a reading. When loaded, the gate is the single owner of "dark/blank": `read_lcd` calls `validate_image(..., enforce_dark_floor=False)` so the brightness/contrast floor is disabled. Without the file, the gate is skipped and the brightness/contrast floor applies.
 
 3. **Training Pipeline** (`train_sklearn.py`)
    - Trains individual models per task (digit1, digit2, 5 icons)
@@ -55,7 +55,8 @@ pip install -r requirements.txt
 - `lcd_reader/lcd_segmentation_full.py` - LCD region extraction (7 regions)
 - `lcd_reader/fault_detector.py` - Fault code (`F.xx`) check
 - `lcd_reader/train_sklearn.py` - Training pipeline
-- `lcd_reader/models_sklearn/*.pkl` - 7 trained MLP models
+- `lcd_reader/models_sklearn/*.pkl` - 7 task models + the screen-state gate
+- `lcd_reader/camera_positions.json` - Calibrated LCD box per camera position
 - `lcd_reader/models_sklearn/*_results.json` - Training metrics
 - `motion_reader.py` - JSON output wrapper for bash/script integration
 - `generate_training_csv.py` - Auto-label new images using current models
@@ -68,7 +69,7 @@ pip install -r requirements.txt
 
 ```bash
 # Human-readable output
-python lcd_reader/lcd_reader_dl.py --image path/to/image.jpg
+python lcd_reader/lcd_reader_dl.py --image path/to/image.jpg --model-dir lcd_reader/models_sklearn
 
 # JSON output (for scripts)
 python motion_reader.py --filename path/to/image.jpg
@@ -89,8 +90,8 @@ python generate_training_csv.py --source-dir path/to/new/images --output new_lab
 The CSV is 9 columns ending in `SourceDir;ScreenState`. `ScreenState` is the screen-state
 enum: empty/`ok` = normal reading, `off` = blank/standby, `unreadable` = too
 dark/blur/glare/corrupt, `fault` = fault code shown (all but `ok` keep Temperature + icons blank).
-`fault` is filled automatically and never trained on; the gate fills `off`/`unreadable` once
-`screen_state_mlp.pkl` exists, otherwise fill them by hand. Use
+`fault` is filled automatically and never trained on; the gate fills `off`/`unreadable`
+(without `screen_state_mlp.pkl`, fill them by hand). Use
 `--source-label` to set the `SourceDir` value for clean merges. Verify CSV output, then
 merge into `source_data/training_set_v3.csv`.
 
@@ -131,18 +132,27 @@ Trains the 7 task models, plus the `screen_state` gate when `train/screen_state/
 python research/test_on_original_images.py
 ```
 
-Training takes ~25 minutes for the 7 tasks on CPU (the gate adds a small amount).
+Training is slow on CPU: about 8.5 hours for the 2026-12 dataset (62,721 crops per task) with three
+tasks training at a time (the gate takes about 1 minute). To parallelize, run `--task <name>` in
+separate processes with `OPENBLAS_NUM_THREADS=2`; digit models need several GB of memory each, so
+stagger their starts. Only `--task all` writes `training_summary.json`. To compare before replacing
+the current models, train into another `--output-dir`.
+
+The gate's own val/test splits hold at most one `unreadable` image each, so its reported accuracy is
+not meaningful; check it on readable images it wasn't trained on and by cross-validation.
 
 ## Performance Expectations
 
+Measured with the full pipeline on 888 snapshots kept out of training (2026-12 models).
+
 | Metric | Expected Value |
 |--------|----------------|
-| Overall accuracy | 95% |
-| Per-task accuracy | 98.6% |
-| Temperature accuracy | 95% |
-| Icon accuracy | 95-100% |
-| Inference time | <10ms per image |
-| Confidence (avg) | 98-99% |
+| Temperature accuracy | 95.9% (97.4% on `2026-12-22`, 91.7% on older snapshots) |
+| Temperature and all icons correct | 94.8% |
+| Inference time | ~40ms per image (desktop CPU, models loaded) |
+
+Wrong readings often have close to 100% confidence, so a confidence cutoff catches few of them.
+Held-out images share camera positions with the training images; expect less after a camera move.
 
 ## Troubleshooting
 
@@ -154,7 +164,7 @@ Training takes ~25 minutes for the 7 tasks on CPU (the gate adds a small amount)
 - **Cause**: Missing model files in `lcd_reader/models_sklearn/`
 - **Solution**:
   ```bash
-  ls lcd_reader/models_sklearn/*.pkl  # Should show 7 .pkl files
+  ls lcd_reader/models_sklearn/*.pkl  # Should show 8 .pkl files (7 tasks + screen_state)
   python lcd_reader/train_sklearn.py --task all  # Retrain if missing
   ```
 
@@ -169,11 +179,11 @@ Training takes ~25 minutes for the 7 tasks on CPU (the gate adds a small amount)
 
 ## Known Limitations
 
-1. **Temperature range**: Trained on 42-81 C, may fail outside this range
-2. **Icon bias**: Heating and Pump are always ON in training data (no OFF examples exist)
+1. **Temperature range**: Labels cover 30-81 C, but nearly all are 35-54 C; other values have only a few examples each
+2. **Icon bias**: Heating and Pump are ON in about 98% of the training data, so their OFF state is less reliable
 3. **Display detection**: Pitch-black images (LCD off / camera in dark) return None. Edge detection only works for the original framing; when the camera moves, add a new entry to `lcd_reader/camera_positions.json` (`since` date, optionally with ` HH:MM:SS` for a mid-day move, + `lcd_box` framing the LCD window), otherwise the detector silently crops something else (in 2026-10 it cropped the control knob)
 4. **Rare digit classes**: Some digit values have very few training samples; model may confuse visually similar digits
-5. **Screen-state gate data**: starts thin — few `off`/`unreadable` examples exist; `off` vs `ok` (both lit) is the hardest case. The gate is optional and absent until labeled + trained
+5. **Screen-state gate data**: no `off` examples exist, so the gate can't report `off` yet. Only about 40 `unreadable` images have a detectable LCD to train on. It wrongly rejects about 1% of readable images, mostly dim ones
 6. **Fault codes**: only `F.75` has been seen; reports that there is a fault, not which one, and may miss it on very dark or unlit displays
 
 ## Motion JSON contract (additive)
@@ -181,5 +191,5 @@ Training takes ~25 minutes for the 7 tasks on CPU (the gate adds a small amount)
 `motion_reader.py` success output includes a `screenState` field (`ok`/`off`/`unreadable`/`fault`).
 For `fault` (always active) and the gate's `off`/`unreadable` it emits a success result with `temperature: null`
 and all icon booleans `false` (instead of the previous "Invalid temperature" error).
-Downstream consumers must tolerate `temperature: null`. Without the gate model,
-`screenState` is `ok` or `fault`, so `temperature: null` can occur in every installation.
+Downstream consumers must tolerate `temperature: null`. With the gate
+model, images too dark to read give `unreadable` and exit code 0; without it they give an error and exit code 1.
