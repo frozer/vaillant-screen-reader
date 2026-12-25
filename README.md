@@ -41,6 +41,10 @@ pip install -r requirements.txt
 python lcd_reader/lcd_reader_dl.py --image path/to/image.jpg --model-dir lcd_reader/models_sklearn
 ```
 
+**Using your own camera?** The calibrated LCD positions in `lcd_reader/camera_positions.json` are for the
+author's camera. Replace them with the LCD box from one of your snapshots; otherwise the reader
+looks at the wrong part of the image and may still return a temperature.
+
 ## Usage
 
 ### Human-Readable Output
@@ -54,14 +58,19 @@ python lcd_reader/lcd_reader_dl.py --image path/to/image.jpg --model-dir lcd_rea
 LCD READING RESULT (Deep Learning)
 ============================================================
 
-Temperature: 47 degrees
-  Digit 1: 4 (confidence: 98.54%)
-  Digit 2: 7 (confidence: 99.94%)
+Image Quality:
+  Brightness: 142.0/255
+  Contrast (std): 28.4
+  Status: Image passed all validation checks
+
+Temperature: 48 degrees
+  Digit 1: 4 (confidence: 100.00%)
+  Digit 2: 8 (confidence: 100.00%)
 
 Status Icons:
   Burn        : ON  (confidence: 100.00%)
   Heating     : ON  (confidence: 100.00%)
-  Hotwater    : ON  (confidence: 100.00%)
+  Hotwater    : OFF (confidence: 100.00%)
   Pump        : ON  (confidence: 100.00%)
   Gasvalve    : ON  (confidence: 100.00%)
 ============================================================
@@ -90,7 +99,8 @@ with `"screenState":"off"`.
 Consumers must accept `temperature: null` for every state except `ok`. In those states the
 booleans are always `false` and say nothing about the heater.
 
-Exit codes: `0` = success, `1` = error. See [MOTION_INTEGRATION.md](MOTION_INTEGRATION.md) for full documentation.
+Exit codes: `0` = success (including the states without a reading), `1` = error, `2` = wrong
+command-line arguments. Each call takes about 2 seconds, because it loads the models first. See [MOTION_INTEGRATION.md](MOTION_INTEGRATION.md) for full documentation.
 
 ## Python API
 
@@ -204,6 +214,8 @@ vaillant-screen-reader/
 │   ├── prepare_full_dataset.py     # Dataset generation with augmentation
 │   ├── test_on_original_images.py  # End-to-end evaluation
 │   └── *.md                        # Research notes and reports
+├── plans/                          # Design notes for larger features
+├── scripts/make_dist.cmd           # Build a deployable copy in dist/ (Windows)
 ├── requirements.txt
 ├── MOTION_INTEGRATION.md           # Motion/bash integration guide
 ├── CLAUDE.md                       # AI assistant context
@@ -212,8 +224,11 @@ vaillant-screen-reader/
 
 ## Retraining
 
-To improve accuracy or add support for new temperature ranges. If the camera has moved, first add its
+Retrain to improve accuracy or to support new temperature ranges. If the camera has moved, first add its
 new position to `lcd_reader/camera_positions.json`; otherwise the wrong part of the image is read.
+
+The labeled snapshots (`source_data/`) are not in this repository, so a fresh clone needs its own images
+and `source_data/training_set_v3.csv`.
 
 **1. Label new images**
 ```bash
@@ -273,6 +288,7 @@ A snapshot rejected as unreadable counts as wrong.
 | Temperature and all 5 icons correct | 94.8% |
 | Readable images wrongly rejected as unreadable | about 1% |
 | Inference time | ~40 ms per image (desktop CPU, models loaded) |
+| One `motion_reader.py` call | ~2 s, mostly loading the models |
 | Model size | ~215 MB (8 models) |
 
 The held-out snapshots come from the same camera positions as the training images, often minutes

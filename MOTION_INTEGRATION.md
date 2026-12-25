@@ -9,7 +9,8 @@
 - Comprehensive error handling
 - Bash-friendly design (command substitution compatible)
 - Confidence threshold support
-- Exit code signals (0=success, 1=error)
+- Exit code signals (0=success, 1=error, 2=wrong arguments)
+- Reports dark displays and fault codes instead of making up a temperature
 
 ---
 
@@ -31,7 +32,18 @@ pip install -r requirements.txt
 
 - `motion_reader.py` - Main wrapper script
 - `lcd_reader/` - Deep learning inference system
-- `lcd_reader/models_sklearn/` - Trained models (7 .pkl files)
+- `lcd_reader/models_sklearn/` - Trained models (8 .pkl files; only `screen_state_mlp.pkl` is optional)
+- `lcd_reader/fault_detector.py` and `lcd_reader/fault_f_template.png` - Fault code check
+- `lcd_reader/camera_positions.json` - Where the LCD is in the image
+
+### Camera Position
+
+The calibrated LCD positions in `lcd_reader/camera_positions.json` are for the
+author's camera. For your own, replace them with the LCD box from one of your snapshots; otherwise
+the reader looks at the wrong part of the image and may still return a temperature.
+
+Add a new entry each time the camera moves. The entry is chosen by the date in the filename
+(`YYYYMMDDhhmmss`, e.g. `cam01-snapshot-20261222120001.jpg`); files without one use the latest entry.
 
 ---
 
@@ -59,11 +71,15 @@ EXIT_CODE=$?
 if [ $EXIT_CODE -eq 0 ]; then
     echo "Success: ${METADATA}"
 
-    # Parse with jq (if available)
-    TEMP=$(echo "${METADATA}" | jq -r '.temperature')
-    echo "Temperature: ${TEMP}°C"
+    # Parse with jq (must be installed). There is a temperature only when screenState is "ok".
+    STATE=$(echo "${METADATA}" | jq -r '.screenState')
+    if [ "${STATE}" = "ok" ]; then
+        TEMP=$(echo "${METADATA}" | jq -r '.temperature')
+        echo "Temperature: ${TEMP}°C"
+    else
+        echo "No reading: ${STATE}"   # unreadable, off or fault
+    fi
 else
-    echo "Error: ${METADATA}"
     ERROR_MSG=$(echo "${METADATA}" | jq -r '.error.message')
     echo "Error: ${ERROR_MSG}"
 fi
@@ -122,13 +138,12 @@ curl -X POST http://monitoring.local/api/events \
 
 ### Screen Off / Unreadable Response
 
-When the optional screen-state gate model is loaded and detects a blank or unreadable
-screen, the wrapper returns a **success** result (exit code 0) with `screenState` set and
-`temperature: null` — not an error:
+When the display is too dark to read, the wrapper returns a **success** result (exit code 0) with
+`screenState` set and `temperature: null`, not an error. The booleans are placeholders, not readings:
 
 ```json
 {
-  "screenState": "off",
+  "screenState": "unreadable",
   "temperature": null,
   "isGasBurning": false,
   "isHeating": false,
@@ -138,11 +153,14 @@ screen, the wrapper returns a **success** result (exit code 0) with `screenState
 }
 ```
 
-> **Contract change (additive):** the `screenState` field is new and always present on
-> success. Consumers that parse `temperature` must tolerate `null` when
-> `screenState` is `off`/`unreadable`/`fault`. `off` and `unreadable` need the gate model
-> (`screen_state_mlp.pkl`); **`fault` does not**, so `temperature: null` can occur in every
-> installation.
+A blank, lit display has the same shape with `"screenState": "off"`. The current model has no training
+examples of one, so expect `off` only after retraining with some.
+
+> **Contract change:** `screenState` is always present on success, and consumers must accept
+> `temperature: null` when it is `off`, `unreadable` or `fault`. Images too dark to read used to be
+> an error (exit code 1) and are now a success (exit code 0). `off` and `unreadable` come from the
+> screen-state model (`screen_state_mlp.pkl`). Without that file, dark images are an error again;
+> `fault` still works.
 
 ### Heater Fault Response
 
@@ -180,6 +198,8 @@ fi
 
 **Exit Code:** 1
 
+Wrong command-line arguments are different: usage text on stderr, no JSON, exit code 2.
+
 ---
 
 ## Error Types
@@ -187,12 +207,14 @@ fi
 | Error Type | Message | Cause |
 |------------|---------|-------|
 | FileNotFoundError | File not found | Image file doesn't exist |
+| InvalidFileError | Invalid file | The path is not a file |
 | PermissionError | Permission denied | Cannot read image file |
 | ConfigurationError | LCD reader not found | Missing lcd_reader directory |
-| ImportError | Cannot import LCD reader | Missing Python dependencies |
+| ImportError | Cannot import LCD reader | Missing Python dependencies or `lcd_reader/` files |
 | InitializationError | Cannot initialize LCD reader | Missing model files |
-| ProcessingError | Image processing failed | Invalid image or processing error |
-| Low confidence | Recognition confidence below threshold | Predictions don't meet --min-confidence |
+| ProcessingError | Image processing failed | Unexpected error while reading the image |
+| *(none)* | Recognition failed | Corrupt, overexposed or very small image; see `context.lcd_reader_error` |
+| *(none)* | Low confidence | Predictions don't meet `--min-confidence`; see `context.low_confidence_fields` |
 
 ---
 
@@ -208,7 +230,9 @@ python motion_reader.py --filename /var/lib/motion/snapshot.jpg
 
 ### --min-confidence (optional)
 
-Minimum confidence threshold for predictions (0.0-1.0). If any prediction falls below this threshold, returns an error.
+Minimum confidence threshold for predictions (0.0-1.0). If any prediction falls below this threshold, returns an error. It applies only to normal readings, not to `unreadable`, `off` or `fault`.
+
+Wrong readings often have close to 100% confidence, so this option catches few of them.
 
 ```bash
 # Require 95% confidence
@@ -223,11 +247,13 @@ python motion_reader.py --filename image.jpg --min-confidence 0.95
 
 | Metric | Value |
 |--------|-------|
-| Inference time | <10ms per image |
-| Model loading time | ~2 seconds (one-time) |
-| Overall accuracy | 95% |
-| Per-task accuracy | 98.6% |
-| Average confidence | 98-99% |
+| Time per call | ~2 seconds, mostly loading the models (repeated on every call) |
+| Inference alone | ~40 ms per image |
+| Temperature accuracy | 95.9% |
+| Temperature and all icons correct | 94.8% |
+
+Times are from a desktop CPU; a small board will be slower. Accuracy was measured on 888 snapshots kept
+out of training. See the [main README](README.md#performance) for details.
 
 ---
 
@@ -256,22 +282,28 @@ python motion_reader.py --filename image.jpg
 # Check models exist
 ls lcd_reader/models_sklearn/*.pkl
 
-# Should show 7 files:
+# Should show 8 files:
 # digit1_mlp.pkl, digit2_mlp.pkl, burn_mlp.pkl,
-# heating_mlp.pkl, hotwater_mlp.pkl, pump_mlp.pkl, gasvalve_mlp.pkl
+# heating_mlp.pkl, hotwater_mlp.pkl, pump_mlp.pkl, gasvalve_mlp.pkl,
+# screen_state_mlp.pkl (optional)
 
-# If missing, retrain:
-python lcd_reader/train_sklearn.py --task all
+# If missing, restore them from git:
+git checkout -- lcd_reader/models_sklearn
 ```
 
 ### Issue: "Recognition failed" or "Failed to extract LCD regions"
 
-**Cause:** Image doesn't contain a visible LCD display, or display detection failed
+**Cause:** The image is corrupt, overexposed or very small, or the display wasn't found
 
 **Solution:**
-1. Verify image contains clear LCD display
-2. Check image quality and lighting
-3. Manually extract LCD region if needed
+1. Check that the image opens and shows the LCD clearly
+2. Check the lighting and camera exposure
+
+### Issue: Wrong temperatures, or `unreadable` on clear images
+
+**Cause:** Usually the camera moved, so the reader looks at the wrong part of the image
+
+**Solution:** Add the new position to `lcd_reader/camera_positions.json` (see [Camera Position](#camera-position))
 
 ### Issue: JSON output contaminated with warnings
 
@@ -324,8 +356,9 @@ fi
 `capture_and_process.sh`:
 ```bash
 #!/bin/bash
-IMAGE="/tmp/heater_snapshot_$(date +%s).jpg"
-fswebcam -r 1920x1080 --no-banner "$IMAGE"
+# The date in the name selects the camera position. Use the same aspect ratio as its image_size.
+IMAGE="/tmp/heater_snapshot_$(date +%Y%m%d%H%M%S).jpg"
+fswebcam -r 640x480 --no-banner "$IMAGE"
 RESULT=$(/path/to/venv/bin/python /path/to/motion_reader.py --filename "$IMAGE" 2>/dev/null)
 echo "$RESULT" >> /var/log/heater_readings.jsonl
 rm "$IMAGE"
@@ -336,8 +369,10 @@ rm "$IMAGE"
 ## Deployment Checklist
 
 - [ ] Virtual environment created and dependencies installed
-- [ ] All 7 model files present in `lcd_reader/models_sklearn/`
+- [ ] All 8 model files present in `lcd_reader/models_sklearn/`
+- [ ] `lcd_reader/camera_positions.json` matches your camera
+- [ ] Consumers accept `temperature: null`
 - [ ] Integration script tested with sample images
 - [ ] Error handling tested (missing files, invalid images)
 - [ ] Logging configured (successful readings and errors)
-- [ ] Monitoring alerts set up (for low confidence or errors)
+- [ ] Monitoring alerts set up (for `fault`, repeated `unreadable`, and errors)
