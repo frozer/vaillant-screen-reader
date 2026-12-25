@@ -41,14 +41,14 @@ def parse_temperature(temp_value):
 def result_to_row(filename, result, source_label):
     """Convert an LCDReaderDL result dict to a CSV row string.
 
-    Gate-aware: when the screen-state gate reports off/unreadable, leave
+    State-aware: when the reader reports fault/off/unreadable, leave
     Temperature + icons blank and fill ScreenState. For a normal ('ok') or
     gate-less reading, fill Temperature + icons; ScreenState carries the gate's
     prediction when available, otherwise empty for the human to fill.
     """
     screen_state = result.get('screen_state')
 
-    if screen_state in ('off', 'unreadable'):
+    if screen_state in ('fault', 'off', 'unreadable'):
         return f"{filename};;;;;;;{source_label};{screen_state}\n"
 
     temp = parse_temperature(result.get('temperature'))

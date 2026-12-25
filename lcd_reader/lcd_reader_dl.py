@@ -12,6 +12,7 @@ from typing import Dict, Optional, Tuple
 import json
 import cv2
 
+from fault_detector import detect_fault
 from lcd_segmentation_full import (
     extract_all_regions,
     find_display_region,
@@ -261,7 +262,7 @@ class LCDReaderDL:
 
     @staticmethod
     def _screen_state_result(state: str, confidence: float) -> Dict:
-        """Build the short-circuit result for an off/unreadable screen."""
+        """Build the short-circuit result for a fault/off/unreadable screen."""
         result = {
             'success': True,
             'screen_state': state,
@@ -299,6 +300,10 @@ class LCDReaderDL:
                 'validation': {...}  # Validation metrics
             }
 
+            When the display shows a fault code (F.xx), or the gate detects a blank or
+            unreadable screen: 'success': True, 'screen_state' set to
+            'fault'/'off'/'unreadable', and temperature, digits and icons None.
+
             Or on validation failure:
             {
                 'success': False,
@@ -307,10 +312,18 @@ class LCDReaderDL:
                 'details': {...}
             }
         """
+        # Detect the LCD once; the fault check, the gate and region extraction share it.
+        display_roi = find_display_region(image_path)
+
+        # Fault code first: the digit models would read it as a temperature, and the
+        # gate was never trained on one.
+        is_fault, fault_score = detect_fault(display_roi)
+        if is_fault:
+            return self._screen_state_result('fault', fault_score)
+
         # When the gate is loaded, it owns "dark/blank" detection and decides
         # off/unreadable before the 7 task models run.
         gate_active = self.screen_state_model is not None
-        display_roi = None
 
         if gate_active:
             # Stage 1: cheap file-readable check (cannot read -> error).
@@ -322,15 +335,12 @@ class LCDReaderDL:
                     'details': {'stage': 'image_validation', 'metrics': {}}
                 }
 
-            # Stage 2: detect the LCD once (shared with region extraction).
-            display_roi = find_display_region(image_path)
-
-            # Stage 3: gate. None (pitch-black/unreadable) -> unreadable.
+            # Stage 2: gate. None (pitch-black/unreadable) -> unreadable.
             state, conf = self._predict_screen_state(display_roi)
             if state != 'ok':
                 return self._screen_state_result(state, conf)
 
-        # Stage 4 (or stage 1 without a gate): validate image quality.
+        # Stage 3 (or stage 1 without a gate): validate image quality.
         # With the gate loaded, the dark floor is disabled — the gate owns it.
         if not skip_validation:
             validation = self.validate_image(
@@ -349,7 +359,7 @@ class LCDReaderDL:
         else:
             validation = {'valid': True, 'reason': 'Validation skipped'}
 
-        # Stage 5: Extract all regions (reuse the gate's LCD detection if any).
+        # Stage 4: Extract all regions from the LCD crop detected above.
         regions = extract_all_regions(image_path, visualize=visualize,
                                       display_roi=display_roi)
 
@@ -423,10 +433,12 @@ class LCDReaderDL:
             lines.append("=" * 60)
             return "\n".join(lines)
 
-        # Off / unreadable screen: render a status block, not a reading table.
+        # Fault / off / unreadable screen: render a status block, not a reading table.
         screen_state = result.get('screen_state')
-        if screen_state in ('off', 'unreadable'):
-            label = 'SCREEN OFF' if screen_state == 'off' else 'UNREADABLE IMAGE'
+        labels = {'fault': 'HEATER FAULT CODE (F.xx)', 'off': 'SCREEN OFF',
+                  'unreadable': 'UNREADABLE IMAGE'}
+        if screen_state in labels:
+            label = labels[screen_state]
             conf = result.get('confidence', 0.0)
             lines = []
             lines.append("=" * 60)

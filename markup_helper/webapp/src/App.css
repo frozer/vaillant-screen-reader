@@ -10,6 +10,7 @@
   --confirmed: #2e9e5b;
   --too-dark: #202020;
   --off: #7a5cc4;
+  --fault: #b3261e;
   --updated: #e08a1e;
   --error: #c62828;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -60,6 +61,7 @@ kbd {
 .dot.status-confirmed { background: var(--confirmed); }
 .dot.status-too_dark { background: var(--too-dark); border: 1px solid var(--muted); }
 .dot.status-off { background: var(--off); }
+.dot.status-fault { background: var(--fault); }
 .dot.status-updated { background: var(--updated); }
 
 /* ---- column 1: file list ---- */
@@ -188,6 +190,7 @@ kbd {
 .actions button:disabled { opacity: 0.35; cursor: default; }
 .actions .dark { background: var(--too-dark); }
 .actions .off { background: var(--off); }
+.actions .fault { grid-column: span 2; background: var(--fault); }
 .actions .confirm { background: var(--confirmed); }
 .actions .update { background: var(--updated); }
 .actions .reset { grid-column: span 2; background: none; color: var(--muted); border: 1px solid var(--border); }

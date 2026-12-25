@@ -110,8 +110,8 @@ curl -X POST http://monitoring.local/api/events \
 ```
 
 **Field Descriptions:**
-- `screenState`: String - `ok` (normal reading), `off` (screen blank/standby), or `unreadable` (too dark/blur/glare/corrupt)
-- `temperature`: Integer (degrees Celsius), or `null` when `screenState` is `off`/`unreadable`
+- `screenState`: String - `ok` (normal reading), `off` (screen blank/standby), `unreadable` (too dark/blur/glare/corrupt), or `fault` (the display shows a fault code, `F.xx`)
+- `temperature`: Integer (degrees Celsius), or `null` when `screenState` is `off`/`unreadable`/`fault`
 - `isGasBurning`: Boolean - Burn/flame icon state
 - `isHeating`: Boolean - Heating radiator icon state
 - `isHotWater`: Boolean - Hot water faucet icon state
@@ -140,9 +140,22 @@ screen, the wrapper returns a **success** result (exit code 0) with `screenState
 
 > **Contract change (additive):** the `screenState` field is new and always present on
 > success. Consumers that parse `temperature` must tolerate `null` when
-> `screenState` is `off`/`unreadable`. Until the gate model (`screen_state_mlp.pkl`)
-> exists, `screenState` is always `ok` and `temperature` is always an integer on success,
-> so existing integrations keep working.
+> `screenState` is `off`/`unreadable`/`fault`. `off` and `unreadable` need the gate model
+> (`screen_state_mlp.pkl`); **`fault` does not**, so `temperature: null` can occur in every
+> installation.
+
+### Heater Fault Response
+
+When the display shows a fault code (`F.xx`), the wrapper returns a **success** result (exit
+code 0) with `screenState: "fault"`, `temperature: null` and every boolean `false`. The
+booleans are placeholders, not readings. The code itself isn't reported, so check the heater.
+Only `F.75` has been tested.
+
+```bash
+if [ "$(echo "${METADATA}" | jq -r '.screenState')" = "fault" ]; then
+    echo "Heater shows a fault code"   # send your alert here
+fi
+```
 
 ### Error Response
 

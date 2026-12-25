@@ -12,6 +12,8 @@ Computer vision system that reads Vaillant heater LCD displays from camera snaps
 - **Fast inference** - under 10ms per image (~1000 images/sec)
 - **JSON output mode** - single-line JSON for easy bash/script integration
 - **Automatic image validation** - rejects black, overexposed, or corrupted images
+- **Fault detection** - reports `fault` instead of a made-up temperature when the display shows a
+  fault code (`F.xx`); tested on `F.75`
 - **Screen-state gate** *(optional)* - a learned model that, when present, classifies each
   image as `ok`, `off` (screen blank/standby), or `unreadable` (dark/blur/glare/corrupt)
   before reading, so the digit models never fabricate a temperature for a blank or
@@ -80,9 +82,12 @@ emits a success result with `screenState` set and `temperature: null`:
 {"screenState":"off","temperature":null,"isGasBurning":false,"isHeating":false,"isHotWater":false,"isInternalPumpRunning":false,"isGasValveOpened":false}
 ```
 
+A heater fault code (`F.xx`) gives the same shape with `"screenState":"fault"`. This check needs
+no gate model, so it is always active.
+
 The `screenState` field is additive: downstream consumers gain a `screenState` value
-(`ok`/`off`/`unreadable`) and must tolerate `temperature: null` when the screen is
-off/unreadable.
+(`ok`/`off`/`unreadable`/`fault`) and must tolerate `temperature: null` for every state
+except `ok`.
 
 Exit codes: `0` = success, `1` = error. See [MOTION_INTEGRATION.md](MOTION_INTEGRATION.md) for full documentation.
 
@@ -112,17 +117,17 @@ Result format:
     'pump':     {'state': True, 'confidence': 1.0},
     'gasvalve': {'state': True, 'confidence': 1.0},
     'success': True,
-    'screen_state': 'ok'        # present only when the gate model is loaded
+    'screen_state': 'ok'        # for normal readings, only when the gate model is loaded
 }
 ```
 
-When the gate is loaded and detects a non-readable screen, `read_lcd()` short-circuits
+When the display shows a fault code, or the gate is loaded and detects a non-readable screen, `read_lcd()` short-circuits
 and returns `temperature`, the digits, and all icons as `None`:
 
 ```python
 {
     'success': True,
-    'screen_state': 'off',      # or 'unreadable'
+    'screen_state': 'off',      # or 'unreadable' / 'fault'
     'confidence': 0.98,
     'temperature': None,
     'digit1': None, 'digit2': None,
@@ -159,6 +164,9 @@ The system uses a 3-stage pipeline:
 2. **Region Extraction** - Extracts 7 regions from the detected LCD using percentage-based layout: digit1 (tens), digit2 (ones), burn, heating, hotwater, pump, gasvalve
 3. **Classification** - 7 independent scikit-learn MLP models (512-256-128 neurons each) classify each extracted region
 
+Before any model runs, `fault_detector.py` compares the area left of the digits with a template
+of the `F.` in a fault code. On a match the pipeline returns `screen_state: 'fault'`.
+
 When the optional **screen-state gate** model (`screen_state_mlp.pkl`) is present, an 8th
 model runs *before* the 7 task models: it resizes the detected LCD crop to 64×64 grayscale
 and classifies the screen as `ok`, `off`, or `unreadable`. On `off`/`unreadable` the
@@ -175,6 +183,7 @@ vaillant-screen-reader/
 ├── lcd_reader/
 │   ├── lcd_reader_dl.py            # Main inference pipeline
 │   ├── lcd_segmentation_full.py    # LCD detection and region extraction
+│   ├── fault_detector.py           # Fault code (F.xx) check, with fault_f_template.png
 │   ├── train_sklearn.py            # Model training pipeline
 │   ├── README.md                   # Detailed LCD reader documentation
 │   └── models_sklearn/             # 7 trained MLP models (.pkl)
@@ -200,9 +209,9 @@ python generate_training_csv.py --source-dir path/to/new/images --output new_lab
 ```
 The CSV uses 9 columns ending in `SourceDir;ScreenState`. The `ScreenState` column encodes
 the screen state: empty or `ok` = a normal reading, `off` = screen blank/standby,
-`unreadable` = too dark/blur/glare/corrupt. `off`/`unreadable` rows keep Temperature and
-icon columns blank. If the gate model exists it fills `ScreenState` automatically; otherwise
-fill it by hand. Manually verify the CSV, then merge into `source_data/training_set_v3.csv`.
+`unreadable` = too dark/blur/glare/corrupt, `fault` = fault code shown. Rows other than `ok` keep
+Temperature and icon columns blank. `fault` is filled automatically, `off`/`unreadable` only if the
+gate model exists; otherwise fill them by hand. Manually verify the CSV, then merge into `source_data/training_set_v3.csv`.
 
 **1b. Review labels in the browser** *(optional, faster)*
 ```bash
@@ -250,7 +259,8 @@ Training takes ~25 minutes for all 7 tasks on CPU. See [lcd_reader/README.md](lc
 - **Icon bias**: Heating and Pump icons are always ON in training data (no OFF examples exist)
 - **Rare digits**: Some digit classes have very few training samples and may be confused with similar digits
 - **Dark images**: ~30% of camera snapshots are pitch-black (LCD off / camera in dark) and are automatically rejected. With the screen-state gate loaded these (and blank/blurry/glare frames) are instead reported as `off`/`unreadable`
-- **Display detection**: Requires the LCD border to be visible for edge-based detection; falls back to expected-position crop otherwise. After the camera is moved, add the new LCD box to `lcd_reader/camera_positions.json` (applies to snapshots from its `since` date on)
+- **Fault codes**: Only `F.75` has been seen. The reader reports that there is a fault, not which one, and may miss it on very dark or unlit displays
+- **Display detection**: Requires the LCD border to be visible for edge-based detection; falls back to expected-position crop otherwise. After the camera is moved, add the new LCD box to `lcd_reader/camera_positions.json` (applies to snapshots from its `since` date, or `YYYY-MM-DD HH:MM:SS`, on)
 
 ## License
 

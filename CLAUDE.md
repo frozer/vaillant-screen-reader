@@ -39,7 +39,8 @@ pip install -r requirements.txt
    - Each model: 3 hidden layers (512-256-128 neurons)
    - Flattens images to 1D feature vectors
    - Returns predictions with confidence scores
-   - **Screen-state gate (optional 8th model)**: if `screen_state_mlp.pkl` exists it loads automatically and runs *before* the 7 task models. It detects the LCD once, predicts `ok`/`off`/`unreadable` from the 64×64 crop, and on `off`/`unreadable` short-circuits — returning `screen_state` + `temperature: None` (all digits/icons `None`) instead of fabricating a reading. When loaded, the gate is the single owner of "dark/blank": `read_lcd` calls `validate_image(..., enforce_dark_floor=False)` so the brightness/contrast floor is disabled. Backward compatible — until the file exists, behavior is unchanged.
+   - **Fault check** (`fault_detector.py`): `read_lcd` detects the LCD once, then matches `fault_f_template.png` (the `F.` of a fault code) left of the digits, before the gate and all models. On a match it returns `screen_state: 'fault'` with everything else `None`. Needs no trained model; a missing template raises an error
+   - **Screen-state gate (optional 8th model)**: if `screen_state_mlp.pkl` exists it loads automatically and runs *before* the 7 task models. It uses the same LCD crop, predicts `ok`/`off`/`unreadable` from the 64×64 crop, and on `off`/`unreadable` short-circuits — returning `screen_state` + `temperature: None` (all digits/icons `None`) instead of fabricating a reading. When loaded, the gate is the single owner of "dark/blank": `read_lcd` calls `validate_image(..., enforce_dark_floor=False)` so the brightness/contrast floor is disabled. Backward compatible — until the file exists, behavior is unchanged.
 
 3. **Training Pipeline** (`train_sklearn.py`)
    - Trains individual models per task (digit1, digit2, 5 icons)
@@ -52,6 +53,7 @@ pip install -r requirements.txt
 
 - `lcd_reader/lcd_reader_dl.py` - Main inference pipeline
 - `lcd_reader/lcd_segmentation_full.py` - LCD region extraction (7 regions)
+- `lcd_reader/fault_detector.py` - Fault code (`F.xx`) check
 - `lcd_reader/train_sklearn.py` - Training pipeline
 - `lcd_reader/models_sklearn/*.pkl` - 7 trained MLP models
 - `lcd_reader/models_sklearn/*_results.json` - Training metrics
@@ -86,8 +88,9 @@ python generate_training_csv.py --source-dir path/to/new/images --output new_lab
 ```
 The CSV is 9 columns ending in `SourceDir;ScreenState`. `ScreenState` is the screen-state
 enum: empty/`ok` = normal reading, `off` = blank/standby, `unreadable` = too
-dark/blur/glare/corrupt (`off`/`unreadable` rows keep Temperature + icons blank). The gate
-fills it automatically once `screen_state_mlp.pkl` exists; otherwise fill it by hand. Use
+dark/blur/glare/corrupt, `fault` = fault code shown (all but `ok` keep Temperature + icons blank).
+`fault` is filled automatically and never trained on; the gate fills `off`/`unreadable` once
+`screen_state_mlp.pkl` exists, otherwise fill them by hand. Use
 `--source-label` to set the `SourceDir` value for clean merges. Verify CSV output, then
 merge into `source_data/training_set_v3.csv`.
 
@@ -168,14 +171,15 @@ Training takes ~25 minutes for the 7 tasks on CPU (the gate adds a small amount)
 
 1. **Temperature range**: Trained on 42-81 C, may fail outside this range
 2. **Icon bias**: Heating and Pump are always ON in training data (no OFF examples exist)
-3. **Display detection**: Pitch-black images (LCD off / camera in dark) return None. Edge detection only works for the original framing; when the camera moves, add a new entry to `lcd_reader/camera_positions.json` (`since` date + `lcd_box` framing the LCD window), otherwise the detector silently crops something else (in 2026-10 it cropped the control knob)
+3. **Display detection**: Pitch-black images (LCD off / camera in dark) return None. Edge detection only works for the original framing; when the camera moves, add a new entry to `lcd_reader/camera_positions.json` (`since` date, optionally with ` HH:MM:SS` for a mid-day move, + `lcd_box` framing the LCD window), otherwise the detector silently crops something else (in 2026-10 it cropped the control knob)
 4. **Rare digit classes**: Some digit values have very few training samples; model may confuse visually similar digits
 5. **Screen-state gate data**: starts thin — few `off`/`unreadable` examples exist; `off` vs `ok` (both lit) is the hardest case. The gate is optional and absent until labeled + trained
+6. **Fault codes**: only `F.75` has been seen; reports that there is a fault, not which one, and may miss it on very dark or unlit displays
 
 ## Motion JSON contract (additive)
 
-`motion_reader.py` success output includes a `screenState` field (`ok`/`off`/`unreadable`).
-When the gate detects `off`/`unreadable` it emits a success result with `temperature: null`
+`motion_reader.py` success output includes a `screenState` field (`ok`/`off`/`unreadable`/`fault`).
+For `fault` (always active) and the gate's `off`/`unreadable` it emits a success result with `temperature: null`
 and all icon booleans `false` (instead of the previous "Invalid temperature" error).
 Downstream consumers must tolerate `temperature: null`. Without the gate model,
-`screenState` is always `ok` — existing integrations are unaffected.
+`screenState` is `ok` or `fault`, so `temperature: null` can occur in every installation.

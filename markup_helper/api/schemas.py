@@ -15,7 +15,7 @@ class ValuesIn(BaseModel):
 
 
 class ReviewIn(BaseModel):
-    action: Literal['confirm', 'too_dark', 'off', 'update']
+    action: Literal['confirm', 'too_dark', 'off', 'fault', 'update']
     values: Optional[ValuesIn] = None
 
 

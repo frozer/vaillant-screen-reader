@@ -30,8 +30,8 @@ FIELDS = [
     ('screen_state', 'ScreenState'),
 ]
 ICON_ATTRS = ['burn', 'heating', 'hotwater', 'pump', 'gasvalve']
-SCREEN_STATES = ('ok', 'off', 'unreadable')
-ACTIONS = ('confirm', 'too_dark', 'off', 'update')
+SCREEN_STATES = ('ok', 'off', 'unreadable', 'fault')
+ACTIONS = ('confirm', 'too_dark', 'off', 'fault', 'update')
 
 
 @dataclass(frozen=True)
@@ -50,6 +50,7 @@ class Reading:
 
 BLANK_UNREADABLE = Reading(screen_state='unreadable')
 BLANK_OFF = Reading(screen_state='off')
+BLANK_FAULT = Reading(screen_state='fault')
 
 
 @dataclass
@@ -71,8 +72,8 @@ class Row:
             return 'pending'
         if self.too_dark:
             return 'too_dark'
-        if self.current.screen_state == 'off':
-            return 'off'
+        if self.current.screen_state in ('off', 'fault'):
+            return self.current.screen_state
         if self.retrain_needed:
             return 'updated'
         return 'confirmed'
@@ -123,7 +124,7 @@ def reading_from_columns(values):
     """
     by_col = dict(zip(INPUT_COLUMNS, values))
     state = by_col['ScreenState'].lower()
-    if state in ('off', 'unreadable'):
+    if state in ('off', 'unreadable', 'fault'):
         return Reading(screen_state=state)
     reading_cols = [col for _, col in FIELDS if col != 'ScreenState']
     if not state and not any(by_col[col] for col in reading_cols):
@@ -251,10 +252,11 @@ class ReviewStore:
                 result = dict(current=BLANK_UNREADABLE, too_dark=True,
                               confirmed=rec.screen_state == 'unreadable',
                               retrain_needed=diff(rec, BLANK_UNREADABLE, {'screen_state'}))
-            elif action == 'off':
-                result = dict(current=BLANK_OFF, too_dark=False,
-                              confirmed=rec.screen_state == 'off',
-                              retrain_needed=diff(rec, BLANK_OFF, {'screen_state'}))
+            elif action in ('off', 'fault'):
+                blank = BLANK_OFF if action == 'off' else BLANK_FAULT
+                result = dict(current=blank, too_dark=False,
+                              confirmed=rec.screen_state == action,
+                              retrain_needed=diff(rec, blank, {'screen_state'}))
             elif action == 'update':
                 final = validate_values(values)
                 change = diff(rec, final)

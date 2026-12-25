@@ -54,6 +54,12 @@ def test_review_flow(client):
     assert client.post('/api/rows/1/reset').json()['status'] == 'pending'
 
 
+def test_fault_action(client):
+    r = client.post('/api/rows/1/review', json={'action': 'fault'})
+    assert r.status_code == 200
+    assert (r.json()['status'], r.json()['current']['temperature']) == ('fault', None)
+
+
 def test_review_validation(client):
     assert client.post('/api/rows/1/review', json={'action': 'nope'}).status_code == 422
     assert client.post('/api/rows/1/review', json={'action': 'update'}).status_code == 422

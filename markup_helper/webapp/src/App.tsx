@@ -99,6 +99,7 @@ export default function App() {
     if (!row || !draft) return
     if (draft.screen_state === 'unreadable') return act('too_dark')
     if (draft.screen_state === 'off') return act('off')
+    if (draft.screen_state === 'fault') return act('fault')
     if (!isDirty(draft, row.recognized)) return act('confirm')
     if (temperatureValid(draft.temperature)) return act('update')
   }, [row, draft, act])
@@ -137,6 +138,7 @@ export default function App() {
         setDraft(setIcon(draft, icon, !draft[icon]))
       } else if (key === 'd') act('too_dark')
       else if (key === 'o') act('off')
+      else if (key === 'f') act('fault')
       else if (key === 't') {
         e.preventDefault()
         setDraft({ ...draft, screen_state: 'ok' })

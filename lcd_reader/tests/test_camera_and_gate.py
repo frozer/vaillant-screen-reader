@@ -4,6 +4,7 @@ Run from the repository root: python -m pytest lcd_reader/tests -q
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -41,6 +42,17 @@ def test_calibrated_box_picks_latest_eligible_and_scales():
                                   positions) == (200, 200, 400, 200)
 
 
+def test_calibrated_box_since_with_time():
+    positions = POSITIONS + (
+        {'since': '2026-11-08 16:15:00', 'image_size': [640, 480], 'lcd_box': [1, 2, 30, 40]},
+    )
+    for stamp, expected in (('20261108161459', (316, 180, 110, 63)),
+                            ('20261108161500', (1, 2, 30, 40)),
+                            ('20261109000000', (1, 2, 30, 40))):
+        assert seg.calibrated_lcd_box(f'cam01-snapshot-{stamp}.jpg', 640, 480,
+                                      positions) == expected
+
+
 def test_no_positions_means_detection():
     assert seg.calibrated_lcd_box('cam01-snapshot-20261125080000.jpg', 640, 480, ()) is None
 
@@ -49,7 +61,8 @@ def test_shipped_config_is_valid():
     positions = seg._load_camera_positions()
     assert positions, 'camera_positions.json missing or empty'
     for p in positions:
-        assert len(p['lcd_box']) == 4 and len(p['since']) == 10
+        assert len(p['lcd_box']) == 4
+        assert re.fullmatch(r'\d{4}-\d{2}-\d{2}( \d{2}:\d{2}:\d{2})?', p['since'])
 
 
 def test_find_display_region_uses_calibrated_box(tmp_path, monkeypatch):

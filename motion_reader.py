@@ -67,11 +67,11 @@ def transform_result(lcd_result, filename):
             context={"lcd_reader_error": error_msg}
         )
 
-    # Screen off / unreadable: a successful detection of a non-readable state.
+    # Fault code / screen off / unreadable: a successful detection without a reading.
     # Emit a success JSON with screenState set and temperature null instead of
     # treating the missing reading as an error.
     screen_state = lcd_result.get('screen_state')
-    if screen_state in ('off', 'unreadable'):
+    if screen_state in ('fault', 'off', 'unreadable'):
         return {
             "screenState": screen_state,
             "temperature": None,
@@ -266,8 +266,8 @@ def main():
             output_json(motion_result)
             sys.exit(1)
 
-        # 6. Optional: Check confidence thresholds
-        if args.min_confidence > 0.0:
+        # 6. Optional: Check confidence thresholds (only a normal reading has them)
+        if args.min_confidence > 0.0 and motion_result["screenState"] == 'ok':
             low_confidence_fields = []
 
             # Check digit confidence
